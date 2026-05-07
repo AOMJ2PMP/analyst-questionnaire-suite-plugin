@@ -5,9 +5,9 @@
 ## 默认优先级
 
 ```
-云知 (internal authoritative)
+云知 (internal authoritative, v0.2)
   > 文档 (cloud.tencent.com/document, official public)
-  > 公众号 (mp.weixin.qq.com, PR-shaped, latest)
+  > 公众号本地归档 (PR-shaped, often the latest 对外口径)
   > web search (3rd party, fallback)
 ```
 
@@ -16,6 +16,12 @@
 - 上层源 silent 时 → 直接用下层源（不需要冲突标记）
 - 上层源有内容时 → 上层为主，**但下层仍记录在 candidate 里**
 - 上下层 disagree → 不 merge，全部 surface + `[REVIEW: product]`
+
+### 公众号 vs 文档：先看时间戳
+
+公众号 PR 经常是"最新对外口径"——新 Region 落地、新合作、新数字、新客户案例，公众号会先发，文档站要等下次 doc team 同步才更新。**很多情况下公众号会比文档新 3-12 个月**。
+
+所以默认优先级（文档 > 公众号）经常被时间戳推翻。具体规则见下面的"时间戳让 priority 动态调整"——**不要机械地"文档说什么就是什么"**，要看时间。
 
 ## 时间戳让 priority 动态调整
 
@@ -56,7 +62,7 @@ Conflict on SLA number:
 |---|---|---|
 | cloud.tencent.com/document | `Page-updated` | 页面 footer / `<meta>` `dcterms:modified` / sitemap lastmod |
 | www.tencentcloud.com/document | `Page-updated` | 同上（国际版结构一致）|
-| 公众号 (mp.weixin.qq.com) | `Published` | 文章顶部发布时间 + meta `og:article:published_time` |
+| 公众号本地归档 | `Published` | md frontmatter 的 `> 发布时间:` 字段（fallback：文件夹名前缀 `YYYY-MM-DD`）|
 | 云知（v0.2）| `Page-updated` | 取决于云知 UI 结构（待 v0.2 调研）|
 | web search | `Published` | 视具体源 |
 

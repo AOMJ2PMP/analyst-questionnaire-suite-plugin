@@ -61,60 +61,79 @@ v0.2 实现前必须确认：
 
 ---
 
-## v0.3（roadmap）—— 公众号
+## v0.1 —— 公众号本地归档
 
-### 公众号（mp.weixin.qq.com）
+### 公众号（本地 markdown 目录）
 
-两阶段架构：
+工具：**Node.js / shell filesystem walk**（不需要 Firecrawl 也不需要 RSS 服务）
 
-#### Stage 1: Discovery (找 URL)
+**前提**：用户在 grounding skill 之外完成 scrape，把公众号文章存成本地 markdown。skill 只负责消费已有归档，不负责发现 URL。
 
-公众号反爬严，**单纯靠 Firecrawl 拿不到文章列表**。需要专门服务：
+详见 [wechat-archive-format.md](wechat-archive-format.md) 完整规范。
 
-- **WeRSS** (https://werss.app)：商用 RSS 服务，订阅特定公众号，每天发现新文章 → 输出 RSS feed (含 mp.weixin.qq.com URL)。免费版有限制，付费稳定。
-- **RSSHub** (https://docs.rsshub.app)：开源，可自部署。`/wechat/mp/<biz>` 路由把公众号转 RSS。需要 ops 维护。
-- **第三方公众号搜索引擎**（搜狗微信等）：滞后 + 不稳定，不推荐。
+#### 配置（用户一次性）
 
-推荐 v0.3 起步：**WeRSS 付费版** 或 **自部署 RSSHub**（看团队偏好）。
+设环境变量 `WECHAT_ARCHIVE_PATHS`（逗号分隔多绝对路径）：
 
-discovery 输出 → 本地维护一份 manifest:
-
-```
-.local/wechat-manifest.json   (本地 cache，不入 repo)
-[
-  {
-    "url": "https://mp.weixin.qq.com/s/abc123",
-    "title": "...",
-    "published": "2026-02-15",
-    "discovered_via": "WeRSS",
-    "discovered_at": "2026-02-16"
-  },
-  ...
-]
+```bash
+export WECHAT_ARCHIVE_PATHS="/path/to/output_by_account/腾讯云出海服务,/path/to/output_by_account/腾讯云"
 ```
 
-#### Stage 2: Scrape (抓正文)
+或者写到 shell rc / 项目 `.env` 里。
 
-工具：**Firecrawl**（拿到 URL 后是可以抓的）
+#### 期望的目录结构
 
 ```
-firecrawl_scrape(url="https://mp.weixin.qq.com/s/abc123", formats=["markdown"])
+$WECHAT_ARCHIVE_PATHS/
+└── <account>/                                     ← 公众号名（如 "腾讯云出海服务"）
+    └── <YYYY-MM-DD - 标题>/                       ← 单篇文章文件夹
+        ├── <标题>.md                              ← 正文
+        └── images/                                ← 图片资源（grounding 不读）
 ```
 
-Firecrawl 拿到 mp.weixin.qq.com URL 抓正文是 work 的（关键障碍是 discovery 不是 scrape）。
+#### 单篇 md 文件期望的 frontmatter
 
-注意事项：
+```markdown
+# <标题>
 
-- 公众号正文里 published 时间通常在文首，可从 metadata 抓
-- 公众号文章常含图（Firecrawl 会忽略），但产品功能描述基本在文字
-- 公众号 markdown 转换有时把"作者"/"封面"等当正文 → onlyMainContent=true
+> 公众号: 腾讯云出海服务
+> 发布时间: 2025-03-26 16:30
+> 原文链接: https://mp.weixin.qq.com/s/abc123
 
-待 v0.3 调研事项：
+---
 
-1. WeRSS 价格 / RSSHub 自部署 ops 成本
-2. 团队该订阅哪些公众号（核心：「腾讯云」「腾讯云开发者」「腾讯云 AI」「腾讯安全」等官方号）
-3. Manifest 多频更新（每天 cron？）
-4. 旧文是否需要 backfill（某个公众号过去 12 个月所有文章）
+<正文 markdown>
+```
+
+skill 解析这 3 个 frontmatter 字段拿到完整 provenance。如果 md 缺 frontmatter（手工放进去的旧文），skill 退化用文件夹名前缀 `YYYY-MM-DD` 当 Published，文件名当 title。
+
+#### 抓取策略
+
+```
+1. 读 WECHAT_ARCHIVE_PATHS env（未设 → skip 整个公众号源）
+2. 对每个路径，递归 walk 找所有 *.md
+3. 解析每个 md 的 frontmatter 提取（公众号 / 发布时间 / 原文链接）
+4. 用 Phase 1 拆出来的产品名 / 关键词在 md 正文做 grep（多关键词 OR 匹配）
+5. 命中段落原文进入 Phase 3 候选池
+6. 全部 md 标题 / frontmatter 同步索引一份在 session memory 里，跨题不重复读
+```
+
+#### 注意事项
+
+- 公众号 PR 比文档站新——同一事实跨源时按 timestamp 决定优先级（详见 source-priority.md）
+- 公众号 markdown 里的图片用 `![](images/img_001.png)` 引用，**grounding 不读图，只读文**——产品事实通常在文字
+- 公众号 PR 常含口径偏宣传（"业内首个"、"全球领先"），需要 Phase 3 抽取时判断是 fact 还是 marketing claim
+- 同一篇文章可能在多个 account 下重复（公众号转载），dedupe 用 `原文链接` 字段
+
+#### 为什么没用 WeRSS / RSSHub 的 discovery 路径
+
+之前 v0.3 草案用 WeRSS / RSSHub 自动发现新文章。实际跑下来用户已经有自己的 wechat-scraper 工具链，本地归档做得很好（结构规整 + 图片同存）。skill 直接消费本地归档**比走 RSS 简单**：
+- 没有 RSS 订阅成本 / ops 维护
+- 不依赖第三方 RSS 服务的稳定性
+- 用户自己控制更新节奏（重新跑 scraper 即可）
+- 离线可用
+
+未来如果团队需要 hands-off 自动新增（不用人工触发 scraper），可以加一个独立的 ingest cron 把 wechat-scraper 跑一次再 walk 归档——但仍走"本地归档"这条路径，不引入 skill 的发现职责。
 
 ---
 
@@ -122,16 +141,14 @@ Firecrawl 拿到 mp.weixin.qq.com URL 抓正文是 work 的（关键障碍是 di
 
 ```
 v0.1 (current)
-  └── cloud.tencent.com/document         (Firecrawl)
-  └── www.tencentcloud.com/document      (Firecrawl)
+  ├── cloud.tencent.com/document           (Firecrawl)
+  ├── www.tencentcloud.com/document        (Firecrawl)
+  └── 公众号本地归档                        (filesystem walk via WECHAT_ARCHIVE_PATHS)
+       └── 依赖：用户预先 scrape 好（wechat-scraper 工具链）
 
 v0.2 (next)
-  └── 云知                               (Playwright + auth)
+  └── 云知                                 (Playwright + auth)
        └── 依赖：用户能登录云知 + IT 允许浏览器自动化
-
-v0.3 (next next)
-  └── 公众号                             (WeRSS/RSSHub discovery + Firecrawl scrape)
-       └── 依赖：选定 RSS 服务 + 启动 manifest 维护流程
 ```
 
 每个 v0.x 上线前都跑 1-2 道真题验证 → 修 bug → 再扩。

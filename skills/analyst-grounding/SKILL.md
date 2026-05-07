@@ -1,9 +1,9 @@
 ---
 name: analyst-grounding
 description: |
-  从 Tencent Cloud 自有源（文档 / 云知 / 公众号）抓事实给 analyst-wording skill 用的 grounding skill。
-  v0.1 支持 cloud.tencent.com/document（中文文档）+ www.tencentcloud.com/document（国际站英文文档），都用 Firecrawl 抓。
-  v0.2 加云知（Playwright 浏览器自动化）。v0.3 加公众号（WeRSS / RSSHub 发现 URL + Firecrawl 抓正文）。
+  从 Tencent Cloud 自有源（文档 / 公众号 / 云知）抓事实给 analyst-wording skill 用的 grounding skill。
+  v0.1 支持三类源：cloud.tencent.com/document（中文文档）+ www.tencentcloud.com/document（国际站英文文档），都用 Firecrawl 抓；以及公众号本地归档（用户预先抓好的 markdown 目录，通过 WECHAT_ARCHIVE_PATHS 环境变量配置，filesystem walk + frontmatter 解析）。
+  v0.2 加云知（Playwright 浏览器自动化）。
   每条 evidence 都带 audit chain：[CITED] / [INFERRED] / [REVIEW: product] / [REVIEW: Kevin]。
   输出格式 = analyst-wording 的 Phase 2 evidence input 格式，handoff 干净。
   触发词：「找事实」「grounding」「查文档」「analyst evidence」「问卷取证」「帮我 ground」「fetch evidence」
@@ -97,10 +97,12 @@ Security 候选产品池：
 
 - ✅ `cloud.tencent.com/document/...`（中文文档，via Firecrawl）
 - ✅ `www.tencentcloud.com/document/...`（国际版英文文档，via Firecrawl）
+- ✅ **公众号本地归档**（用户预先 scrape 的 markdown 目录，via filesystem walk + frontmatter 解析；通过 `WECHAT_ARCHIVE_PATHS` 环境变量配置；详见 [references/wechat-archive-format.md](references/wechat-archive-format.md)）
 - ⏳ 云知（v0.2，via Playwright）
-- ⏳ 公众号（v0.3，via WeRSS / RSSHub 发现 + Firecrawl 抓）
 
-**抓取流程（每个候选 URL 都走这个 cascade）**：
+**两类 source 抓取流程**：
+
+文档（cloud.tencent.com / www.tencentcloud.com）走 Firecrawl cascade：
 
 ```
 L1 (session memory)  → hit? 直接用
@@ -112,16 +114,33 @@ L3 (Firecrawl fetch) → success? 写 cache + 用
                        fail? 标 [REVIEW: product]
 ```
 
+公众号本地归档走 filesystem walk：
+
+```
+1. 读取 WECHAT_ARCHIVE_PATHS env var（逗号分隔多个绝对路径）
+2. 对每个路径，递归扫描 `<account>/YYYY-MM-DD - <title>/<title>.md`
+3. 解析每篇 frontmatter（公众号 / 发布时间 / 原文链接）
+4. 用产品名 / 关键词在 md 正文做 grep
+5. 命中段落作为 [CITED] 候选
+   Source = frontmatter 的「原文链接」（mp.weixin.qq.com/s/...）
+   Quote = 命中段落原文
+   Published = frontmatter 的「发布时间」
+   Account = frontmatter 的「公众号」
+6. 没配 WECHAT_ARCHIVE_PATHS env var 时跳过（不报错）
+```
+
 **v0.1 抓取规则**：
 
 1. 对每个候选产品，先抓 product overview 页（`.../product/<id>` 或 `.../product/<id>/<overview-section>`）
 2. 抓时记录 `Retrieved` 时间戳（now）+ 尝试从页面 metadata 抓 `Page-updated`（看 `<meta>` 或 footer）
 3. 国际版优先（如果 EN 版本完整覆盖）；国内独有功能回落中文版
 4. 同步抓子页（feature list、SLA、pricing）—— 通常 sitemap 直接给
+5. **公众号归档与文档并行抓**：公众号常含最新 PR 口径、客户案例量化数字、海外 Region 进展，这些文档站常缺
+6. 优先级见 [references/source-priority.md](references/source-priority.md)：公众号 PR 通常比文档**新**，按 timestamp 动态判断
 
-**Cache 命中 = 不调 Firecrawl，零 token 成本读硬盘**。跨题目重复抓 CFW 文档的浪费由此消除。
+**Cache 命中 = 不调 Firecrawl，零 token 成本读硬盘**。跨题目重复抓 CFW 文档的浪费由此消除。公众号归档本身就是本地文件，每次扫几乎零成本。
 
-抓回来的内容（无论来自 cache 还是 fresh fetch）**不直接进 context**——要先 grep 过滤再 Phase 3 抽取。详见 cache-and-context.md 的 4 条 context 规则。
+抓回来的内容（无论来自 cache 还是 fresh fetch 还是公众号归档）**不直接进 context**——要先 grep 过滤再 Phase 3 抽取。详见 cache-and-context.md 的 4 条 context 规则。
 
 ---
 
@@ -292,10 +311,11 @@ Hand-off note for wording skill:
 
 1. [references/audit-chain-format.md](references/audit-chain-format.md) — `[CITED]` / `[INFERRED]` / `[REVIEW]` 格式规范（Phase 3）
 2. [references/source-priority.md](references/source-priority.md) — 冲突解决 + freshness 规则（Phase 4）
-3. [references/source-access-mechanics.md](references/source-access-mechanics.md) — 各 source 的访问方式 + v0.1 / v0.2 / v0.3 roadmap（Phase 2）
-4. [references/cache-and-context.md](references/cache-and-context.md) — 三层 cache + 1M context 性能规则（Phase 2, 3）
-5. [references/query-decomposition.md](references/query-decomposition.md) — 题目 → 产品候选池 → search query 的拆解方法（Phase 1）
-6. [references/handoff-to-wording.md](references/handoff-to-wording.md) — 输出 schema，对齐 wording skill input（Phase 5）
+3. [references/source-access-mechanics.md](references/source-access-mechanics.md) — 各 source 的访问方式 + v0.1 / v0.2 roadmap（Phase 2）
+4. [references/wechat-archive-format.md](references/wechat-archive-format.md) — 公众号本地归档目录结构 + frontmatter + 解析行为（Phase 2，公众号源专用）
+5. [references/cache-and-context.md](references/cache-and-context.md) — 三层 cache + 1M context 性能规则（Phase 2, 3）
+6. [references/query-decomposition.md](references/query-decomposition.md) — 题目 → 产品候选池 → search query 的拆解方法（Phase 1）
+7. [references/handoff-to-wording.md](references/handoff-to-wording.md) — 输出 schema，对齐 wording skill input（Phase 5）
 
 ---
 
@@ -303,7 +323,7 @@ Hand-off note for wording skill:
 
 1. **挑 top N feature 做不到**。这是 wording skill 已经声明的边界——grounding skill 同样不挑，只产出候选池。
 2. **客户引用授权做不到**。NDA 客户能不能引用是外部审批流程，不在 skill 范围。
-3. **未发布 / 未公开数据做不到**。公开文档 + 云知 + 公众号都没有的数据，标 [REVIEW: product]，不许编。
+3. **未发布 / 未公开数据做不到**。公开文档 + 公众号归档 + 云知（v0.2 后）都没有的数据，标 [REVIEW: product]，不许编。
 4. **冲突仲裁做不到**。两个 source 说不同的数字，skill 只 surface，不裁判。仲裁必须 [REVIEW: product]。
 5. **战略 framing 取舍做不到**。多个角度都对的时候选哪个，必须 [REVIEW: Kevin]。
 
