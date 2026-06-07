@@ -1,8 +1,8 @@
 # Analyst Questionnaire Suite Plugin
 
-Codex plugin bundle for running analyst questionnaire workflows end to end.
-
-It packages four coordinated skills:
+Run analyst questionnaire workflows end to end. This repo is the **single source
+of truth** for four coordinated skills — author once here, and Claude Code,
+Codex, and Cursor all read the same files via symlinks.
 
 - `analyst-questionnaire-runner`: orchestrates intake, prioritization, per-question state, review status, cross-question audit, and submission packaging.
 - `analyst-grounding`: gathers audit-tagged evidence from Tencent Cloud sources.
@@ -19,30 +19,49 @@ skills/
   analyst-wording/
   answer-quality-checker/
 scripts/
-  install-claude-skills.sh
+  install-skills.sh          # universal: links into every tool present
+  install-claude-skills.sh   # legacy: Claude only (kept for back-compat)
 ```
 
-## Codex Usage
+## Single source of truth — install once, used everywhere
 
-The plugin manifest lives at `.codex-plugin/plugin.json` and exposes all bundled skills from `./skills/`.
-
-The intended entrypoint for a full questionnaire is `analyst-questionnaire-runner`. Use the sub-skills directly for narrower tasks:
-
-- evidence only: `analyst-grounding`
-- wording only: `analyst-wording`
-- lint only: `answer-quality-checker`
-
-## Claude / Claude Code Usage
-
-Claude Code skill discovery expects skill folders under `~/.claude/skills/`. After cloning this repository, run:
+All three agent tools discover skills as `SKILL.md` folders under their own
+skills directory. Rather than copy the content into each tool, we keep ONE copy
+(this repo's `skills/`) and symlink it into each tool. Maintain one place; every
+tool stays in sync automatically.
 
 ```bash
-./scripts/install-claude-skills.sh
+./scripts/install-skills.sh
 ```
 
-That script symlinks the four bundled skill folders into `~/.claude/skills/`.
+This symlinks the four skills into the skills directory of every detected tool:
 
-If you prefer copying instead of symlinking, copy each folder under `skills/` into `~/.claude/skills/` with the same directory names.
+| Tool        | Skills directory                                 | How it reads this repo                  |
+| ----------- | ------------------------------------------------ | --------------------------------------- |
+| Claude Code | `~/.claude/skills/`                              | direct symlink                          |
+| Codex       | `~/.codex/skills/`                               | direct symlink                          |
+| Cursor      | reads `~/.claude/skills` (and `~/.codex/skills`) | covered by the above — no separate step |
+
+Options:
+
+```bash
+./scripts/install-skills.sh --force     # replace existing links/dirs
+./scripts/install-skills.sh --copy      # copy instead of symlink
+./scripts/install-skills.sh --dry-run   # preview
+# Custom targets (colon-separated):
+TOOL_SKILL_DIRS="$HOME/.claude/skills:$HOME/.codex/skills" ./scripts/install-skills.sh
+```
+
+Because every install is a symlink to `skills/`, editing a `SKILL.md` (or its
+`references/`) here updates the skill for Claude, Codex, and Cursor at once.
+
+## Codex plugin manifest
+
+The plugin manifest at `.codex-plugin/plugin.json` exposes all bundled skills
+from `./skills/`. The intended entrypoint for a full questionnaire is
+`analyst-questionnaire-runner`; use the sub-skills directly for narrower tasks
+(evidence only: `analyst-grounding`; wording only: `analyst-wording`; lint only:
+`answer-quality-checker`).
 
 ## Source Repositories
 

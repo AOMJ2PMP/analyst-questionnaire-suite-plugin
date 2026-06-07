@@ -191,6 +191,18 @@ Step 2.5: 调用 answer-quality-checker (single-mode)
 2. **Reviewer todo master list**（按 product / Kevin 分组的所有未解决 [REVIEW] 项）
 3. **Submission checklist**（确认 PO 已签字、Kevin 已 sign-off、字数全检过）
 
+### Phase 4.5: 平台导出（machine-readable bundle）
+
+详见 [references/platform-export-contract.md](references/platform-export-contract.md)。
+
+在 Phase 4 生成 per-cell 内容的同时（或单独触发，用于把跑到一半的草稿先灌进平台让 product/Kevin 介入），
+额外写出 `state/platform-export.json`：一份机器可读 JSON，供协作平台 importer 落库。
+
+- 结构：questionnaire_id / firm → questions[]（type_tag, word_limit, status）→ fields[]（content_zh/en, evidence[], reviewer_hooks[], lint[], conflicts[]）。
+- evidence = grounding 审计链；reviewer_hooks = wording 的 reviewer hooks；lint = quality-checker findings；status = 统一状态枚举。
+- 现有人读输出（state/、submission-package.md）不变，这只是它的孪生。
+- 写在 gitignored `state/`，不导出 NDA / 客户引用到会进 git 的位置。
+
 ### Phase 5: 提交后跟踪
 
 详见 [references/post-submission-roadmap.md](references/post-submission-roadmap.md)。
@@ -266,6 +278,7 @@ Next action recommendation:
 2. [references/orchestration-protocol.md](references/orchestration-protocol.md) — 怎么调 grounding + wording + checker（Phase 2）
 3. [references/submission-packaging.md](references/submission-packaging.md) — 提交包格式 + 前置检查（Phase 4）
 4. [references/post-submission-roadmap.md](references/post-submission-roadmap.md) — 提交后流程 timeline（Phase 5）
+5. [references/platform-export-contract.md](references/platform-export-contract.md) — 机器可读导出 bundle 的 schema（Phase 4.5，对接协作平台 importer）
 
 ---
 
